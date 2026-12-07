@@ -131,7 +131,7 @@ Batch-create multiple change proposals from a requirement analysis and planning 
 
 | Contract | Description |
 |---|---|
-| **Arguments** | An optional file path to a requirement analysis or planning document. Defaults to `OpenSpec_Requirement_Analysis_and_Planning.md`. |
+| **Arguments** | An optional file path to a requirement analysis or planning document. Defaults to `openspec/planning.md`. |
 | **Creates** | An independent change directory `openspec/changes/<name>/` with full artifacts (`proposal.md`, `specs/`, `design.md`, `tasks.md`) for every approved proposal in the batch. Never code. |
 | **Response** | Full requirement analysis, dependency graph, proposal plan with review and approval gate, and execution summary. Stops there; implementation waits for `openspec-apply-change`. |
 

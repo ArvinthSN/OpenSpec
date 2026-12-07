@@ -62,9 +62,11 @@ export function getRequirementSkillSourceDir(): string {
   return skillsCandidate;
 }
 
+const EXCLUDED_ENTRY_NAMES = new Set(['examples', 'TEST_VALIDATION_REPORT.md']);
+
 /**
- * Recursively collects all files in a directory, returning paths relative to baseDir.
- * Excludes OS-generated hidden files like .DS_Store.
+ * Recursively collects all runtime files in a directory, returning paths relative to baseDir.
+ * Excludes OS-generated hidden files and non-runtime dev/validation assets.
  */
 export async function collectSkillFiles(dir: string, baseDir = dir): Promise<string[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true });
@@ -72,6 +74,9 @@ export async function collectSkillFiles(dir: string, baseDir = dir): Promise<str
 
   for (const entry of entries) {
     if (entry.name.startsWith('.') && entry.name !== '.openspec') {
+      continue;
+    }
+    if (EXCLUDED_ENTRY_NAMES.has(entry.name)) {
       continue;
     }
     const fullPath = path.join(dir, entry.name);
@@ -155,6 +160,8 @@ export interface InstallRequirementSkillOptions {
   force?: boolean;
   version?: string;
   sourceDir?: string;
+  writeFile?: (filePath: string, content: string) => Promise<void>;
+  transformContent?: (content: string) => string;
 }
 
 export interface InstallRequirementSkillResult {
@@ -188,6 +195,9 @@ export async function installRequirementSkill(
   }
 
   try {
+    const writeFile =
+      options.writeFile ??
+      ((filePath: string, content: string) => FileSystemUtils.writeFile(filePath, content));
     const relativeFiles = await collectSkillFiles(sourceDir);
 
     for (const relFile of relativeFiles) {
@@ -199,16 +209,20 @@ export async function installRequirementSkill(
       let fileContent = await fs.readFile(srcPath, 'utf8');
       const isSkillMd = relFile.toLowerCase() === 'skill.md';
 
+      if (options.transformContent && relFile.toLowerCase().endsWith('.md')) {
+        fileContent = options.transformContent(fileContent);
+      }
+
       if (isSkillMd && options.version) {
         fileContent = injectGeneratedBy(fileContent, options.version);
       }
 
       const exists = await FileSystemUtils.fileExists(destPath);
       if (!exists) {
-        await FileSystemUtils.writeFile(destPath, fileContent);
+        await writeFile(destPath, fileContent);
         installedFiles.push(relFile);
       } else if (options.force) {
-        await FileSystemUtils.writeFile(destPath, fileContent);
+        await writeFile(destPath, fileContent);
         installedFiles.push(relFile);
       } else {
         const existingContent = await fs.readFile(destPath, 'utf8');
@@ -218,7 +232,7 @@ export async function installRequirementSkill(
           preservedFiles.push(relFile);
         } else {
           if (isSkillMd) {
-            await FileSystemUtils.writeFile(destPath, fileContent);
+            await writeFile(destPath, fileContent);
           }
           installedFiles.push(relFile);
         }

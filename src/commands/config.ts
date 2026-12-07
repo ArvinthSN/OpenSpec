@@ -7,6 +7,7 @@ import {
   getGlobalConfig,
   isConfigRootObject,
   isGlobalConfigUnreadable,
+  isRequirementSkillEnabled,
   saveGlobalConfig,
   GlobalConfig,
 } from '../core/global-config.js';
@@ -23,6 +24,7 @@ import {
   DEFAULT_CONFIG,
 } from '../core/config-schema.js';
 import { CORE_WORKFLOWS, ALL_WORKFLOWS, getProfileWorkflows } from '../core/profiles.js';
+import { REQUIREMENT_SKILL_NAME } from '../core/shared/requirement-skill.js';
 import { OPENSPEC_DIR_NAME } from '../core/config.js';
 import { asErrorMessage, isPromptCancellationError } from './shared-output.js';
 
@@ -168,6 +170,7 @@ interface ProfileState {
   profile: Profile;
   delivery: Delivery;
   workflows: string[];
+  requirementSkill?: boolean;
 }
 
 interface ProfileStateDiff {
@@ -245,7 +248,8 @@ export function resolveCurrentProfileState(config: GlobalConfig): ProfileState {
   const workflows = [
     ...getProfileWorkflows(profile, config.workflows ? [...config.workflows] : undefined),
   ];
-  return { profile, delivery, workflows };
+  const requirementSkill = isRequirementSkillEnabled(config);
+  return { profile, delivery, workflows, requirementSkill };
 }
 
 /**
@@ -321,6 +325,14 @@ export function diffProfileState(before: ProfileState, after: ProfileState): Pro
     lines.push(`workflows: ${tokens.join('; ')}`);
   }
 
+  const beforeReqSkill = before.requirementSkill !== false;
+  const afterReqSkill = after.requirementSkill !== false;
+  if (beforeReqSkill !== afterReqSkill) {
+    lines.push(
+      `requirementSkill: ${beforeReqSkill ? 'enabled' : 'disabled'} -> ${afterReqSkill ? 'enabled' : 'disabled'}`
+    );
+  }
+
   return {
     hasChanges: lines.length > 0,
     lines,
@@ -390,6 +402,10 @@ export function configListCommand(options: { json?: boolean }): void {
     } else {
       console.log(`  workflows: (none)`);
     }
+    const reqSkillSource = rawConfig.requirementSkill !== undefined ? '(explicit)' : '(default)';
+    console.log(
+      `  requirementSkill: ${isRequirementSkillEnabled(config) ? 'enabled' : 'disabled'} ${reqSkillSource}`
+    );
   }
 }
 
@@ -563,6 +579,7 @@ export async function configProfileCommand(preset?: string): Promise<void> {
     const config = getGlobalConfig();
     config.profile = 'core';
     config.workflows = [...CORE_WORKFLOWS];
+    config.requirementSkill = true;
     // Preserve delivery setting
     saveGlobalConfig(config);
     printConfigProfileApplyGuidance();
@@ -633,6 +650,7 @@ export async function configProfileCommand(preset?: string): Promise<void> {
       profile: currentState.profile,
       delivery: currentState.delivery,
       workflows: [...currentState.workflows],
+      requirementSkill: currentState.requirementSkill,
     };
     let workflowSelectionChanged = false;
 
@@ -682,21 +700,32 @@ export async function configProfileCommand(preset?: string): Promise<void> {
         };
       };
 
-      const selectedWorkflows = await checkbox<string>({
+      const selectedItems = await checkbox<string>({
         // The `instructions` option was removed in @inquirer/checkbox v5.
         // Its replacement, the built-in keys help tip, renders
         // "↑↓ navigate • space select • ⏎ submit" by default — a superset of
         // the hint this used to pass — so no theme override is needed here.
-        message: 'Select workflows to make available:',
-        pageSize: ALL_WORKFLOWS.length,
+        message: 'Select workflows and skills to make available:',
+        pageSize: ALL_WORKFLOWS.length + 1,
         theme: {
           icon: {
             checked: '[x]',
             unchecked: '[ ]',
           },
         },
-        choices: ALL_WORKFLOWS.map(formatWorkflowChoice),
+        choices: [
+          ...ALL_WORKFLOWS.map(formatWorkflowChoice),
+          {
+            value: REQUIREMENT_SKILL_NAME,
+            name: 'Requirement to OpenSpec',
+            description: 'Convert requirement docs into OpenSpec planning documents',
+            short: 'Requirement to OpenSpec',
+            checked: currentState.requirementSkill !== false,
+          },
+        ],
       });
+      nextState.requirementSkill = selectedItems.includes(REQUIREMENT_SKILL_NAME);
+      const selectedWorkflows = selectedItems.filter((item) => item !== REQUIREMENT_SKILL_NAME);
       nextState.workflows = selectedWorkflows;
       workflowSelectionChanged =
         selectedWorkflows.length !== currentState.workflows.length ||
@@ -721,6 +750,9 @@ export async function configProfileCommand(preset?: string): Promise<void> {
 
     config.profile = nextState.profile;
     config.delivery = nextState.delivery;
+    if (nextState.requirementSkill !== currentState.requirementSkill) {
+      config.requirementSkill = nextState.requirementSkill;
+    }
     if (currentState.profile !== 'custom' || workflowSelectionChanged) {
       config.workflows = nextState.workflows;
     }

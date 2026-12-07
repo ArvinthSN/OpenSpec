@@ -29,6 +29,8 @@ import {
   toolSupportsSkills,
   type ToolVersionStatus,
   formatIdeRestart,
+  installRequirementSkill,
+  REQUIREMENT_SKILL_NAME,
 } from './shared/index.js';
 import {
   detectLegacyArtifacts,
@@ -46,7 +48,7 @@ import {
   type LegacyDetectionResult,
 } from './legacy-cleanup.js';
 import { isInteractive } from '../utils/interactive.js';
-import { getGlobalConfig, getGlobalConfigPath, serializeGlobalConfig, type Delivery, type Profile } from './global-config.js';
+import { getGlobalConfig, getGlobalConfigPath, isRequirementSkillEnabled, serializeGlobalConfig, type Delivery, type Profile } from './global-config.js';
 import { getProfileWorkflows, ALL_WORKFLOWS, CORE_WORKFLOWS } from './profiles.js';
 import { formatOptionalWorkflowsNote, getOnboardingCommands } from './onboarding-commands.js';
 import { getAvailableTools } from './available-tools.js';
@@ -345,16 +347,21 @@ export class UpdateCommand {
       configuredTools,
       this.view
     );
+    const requirementSkillEnabled = isRequirementSkillEnabled(globalConfig);
     const toolsWithDriftedSkills = this.findToolsWithDriftedSkills(
       resolvedProjectPath,
       configuredTools,
       delivery,
       (toolId) => legacyWorkflowOverrides[toolId] ?? desiredWorkflows
     );
+    const toolsWithDisabledReqSkill = requirementSkillEnabled
+      ? []
+      : this.findToolsWithInstalledRequirementSkill(resolvedProjectPath, configuredTools, delivery);
     const toolsToUpdateSet = new Set<string>([
       ...toolsNeedingVersionUpdate,
       ...toolsNeedingConfigSync,
       ...toolsWithDriftedSkills,
+      ...toolsWithDisabledReqSkill,
     ]);
     const toolsUpToDate = toolStatuses.filter((s) => !toolsToUpdateSet.has(s.toolId));
 
@@ -429,19 +436,41 @@ export class UpdateCommand {
 
         // Generate skill files if delivery includes skills
         if (shouldGenerateSkills && writesSkills) {
+          const toolTransformer = getTransformerForTool(
+            tool.value,
+            delivery,
+            resolveCommandSurfaceCapability(tool.value),
+            resolveCommandInvocation(tool.value)
+          );
+
           for (const { template, dirName } of skillTemplates) {
             const skillDir = path.join(skillsDir, dirName);
             const skillFile = path.join(skillDir, 'SKILL.md');
 
-            const transformer = getTransformerForTool(
-              tool.value,
-              delivery,
-              resolveCommandSurfaceCapability(tool.value),
-              resolveCommandInvocation(tool.value)
-            );
-            const skillContent = generateSkillContent(template, OPENSPEC_VERSION, transformer);
+            const skillContent = generateSkillContent(template, OPENSPEC_VERSION, toolTransformer);
             FileSystemUtils.assertPathWithin(skillsRoot, skillFile);
             await this.ops.writeFile(skillFile, skillContent, tool.value);
+          }
+          if (requirementSkillEnabled) {
+            const reqSkillResult = await installRequirementSkill({
+              skillsPath: skillsDir,
+              skillsRoot,
+              force: this.force,
+              version: OPENSPEC_VERSION,
+              writeFile: (filePath, content) => this.ops.writeFile(filePath, content, tool.value),
+              transformContent: toolTransformer,
+            });
+            if (!reqSkillResult.success) {
+              throw new Error(
+                reqSkillResult.error ?? 'Failed to install requirement-to-openspec skill'
+              );
+            }
+          } else {
+            const reqSkillDir = path.join(skillsDir, REQUIREMENT_SKILL_NAME);
+            if (this.view.exists(reqSkillDir)) {
+              FileSystemUtils.assertPathWithin(skillsRoot, reqSkillDir);
+              await this.ops.removeDirectory(reqSkillDir, tool.value);
+            }
           }
           await this.writeSharedSkillTarget(resolvedProjectPath, tool.value);
 
@@ -811,6 +840,21 @@ export class UpdateCommand {
     });
   }
 
+  private findToolsWithInstalledRequirementSkill(
+    projectPath: string,
+    toolIds: string[],
+    delivery: Delivery
+  ): string[] {
+    return toolIds.filter((toolId) => {
+      const tool = AI_TOOLS.find((t) => t.value === toolId);
+      if (!tool || !toolSupportsSkills(tool)) return false;
+      if (!shouldGenerateSkillsForTool(tool.value, delivery)) return false;
+      if (!getToolSkillStatus(projectPath, tool.value, this.view).configured) return false;
+      const skillsDir = resolveToolSkillsDir(projectPath, tool);
+      return this.view.exists(path.join(skillsDir, REQUIREMENT_SKILL_NAME));
+    });
+  }
+
   /**
    * Display message when all tools are up to date.
    */
@@ -1017,6 +1061,17 @@ export class UpdateCommand {
       FileSystemUtils.assertPathWithin(skillsRoot, skillDir);
       try {
         await this.ops.removeDirectory(skillDir, toolId);
+        removed++;
+      } catch {
+        // Ignore errors
+      }
+    }
+
+    const reqSkillDir = path.join(skillsDir, REQUIREMENT_SKILL_NAME);
+    if (this.view.exists(reqSkillDir)) {
+      FileSystemUtils.assertPathWithin(skillsRoot, reqSkillDir);
+      try {
+        await this.ops.removeDirectory(reqSkillDir, toolId);
         removed++;
       } catch {
         // Ignore errors
@@ -1521,19 +1576,35 @@ export class UpdateCommand {
 
         // Create skill files when delivery includes skills
         if (shouldGenerateSkills && writesSkills) {
+          const toolTransformer = getTransformerForTool(
+            tool.value,
+            delivery,
+            resolveCommandSurfaceCapability(tool.value),
+            resolveCommandInvocation(tool.value)
+          );
+
           for (const { template, dirName } of skillTemplates) {
             const skillDir = path.join(skillsDir, dirName);
             const skillFile = path.join(skillDir, 'SKILL.md');
 
-            const transformer = getTransformerForTool(
-              tool.value,
-              delivery,
-              resolveCommandSurfaceCapability(tool.value),
-              resolveCommandInvocation(tool.value)
-            );
-            const skillContent = generateSkillContent(template, OPENSPEC_VERSION, transformer);
+            const skillContent = generateSkillContent(template, OPENSPEC_VERSION, toolTransformer);
             FileSystemUtils.assertPathWithin(skillsRoot, skillFile);
             await this.ops.writeFile(skillFile, skillContent, tool.value);
+          }
+          if (isRequirementSkillEnabled(getGlobalConfig())) {
+            const reqSkillResult = await installRequirementSkill({
+              skillsPath: skillsDir,
+              skillsRoot,
+              force: this.force,
+              version: OPENSPEC_VERSION,
+              writeFile: (filePath, content) => this.ops.writeFile(filePath, content, tool.value),
+              transformContent: toolTransformer,
+            });
+            if (!reqSkillResult.success) {
+              throw new Error(
+                reqSkillResult.error ?? 'Failed to install requirement-to-openspec skill'
+              );
+            }
           }
           await this.writeSharedSkillTarget(projectPath, tool.value);
         }

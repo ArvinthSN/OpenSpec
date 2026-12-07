@@ -13,7 +13,7 @@ Propose multiple changes in batch from a requirement analysis and planning docum
 
 **Planning boundary**: This workflow creates planning artifacts only. The user request that selected or triggered this workflow authorizes planning only, even if it asks to build or fix something. Do not edit project code. After all proposal artifacts are complete, stop. Do not start implementation in the same response, even if the initial request asks for it. Wait for a new user request after the artifacts are presented; then start the apply workflow.
 
-I'll analyze your requirement-analysis document, extract all proposed specifications, present a consolidated proposal plan with dependencies, enforce a mandatory review and approval gate, and create each approved proposal as an independent OpenSpec change with the artifacts your schema defines.
+I'll analyze your requirement-analysis document, extract all proposed specifications, present a consolidated proposal plan with dependencies, enforce a mandatory review and approval gate, and use OpenSpec's TypeScript batch engine to prepare, generate (in bounded batches), write, and validate each approved change.
 
 With the default spec-driven schema, each generated change includes:
 - `proposal.md` (what & why)
@@ -36,20 +36,20 @@ Otherwise, with no root, what happens next depends on how this workflow was reac
 
 In both branches, never create the root as a side effect: do not run `openspec init` until the user asks for it, do not hand-create `openspec/` files, and do not let a command create it.
 
-**Input**: An optional file path to a requirement-analysis or planning document (e.g., `path/to/requirements.md`). If omitted, the default file `OpenSpec_Requirement_Analysis_and_Planning.md` in the project root is used.
+**Input**: An optional file path to a requirement-analysis or planning document (e.g., `path/to/requirements.md`). If omitted, the default file `openspec/planning.md` is used.
 
 **Steps**
 
 1. **Locate and load the requirement document**
 
    a. Check if the user explicitly provided a document path in their command or prompt (e.g., `/opsx-propose-all path/to/doc.md`). If provided, verify that the file exists and is readable.
-   b. If no path was provided, look for the default file in the current working directory / project root:
-      `OpenSpec_Requirement_Analysis_and_Planning.md`
-   c. If the default file is not found, check for fallback planning files:
-      - `openspec/planning.md`
+   b. If no path was provided, look for the default file:
+      `openspec/planning.md`
+   c. If the default file is not found, check for fallback planning files in the project root:
+      - `OpenSpec_Requirement_Analysis_and_Planning.md`
       - `planning.md`
    d. If none of these files can be found, ask the user:
-      > "Could not find `OpenSpec_Requirement_Analysis_and_Planning.md`. Please provide the path to your requirement-analysis or planning document:"
+      > "Could not find `openspec/planning.md`. Please provide the path to your requirement-analysis or planning document:"
       Wait for their response and do not proceed without a valid document.
    e. Verify that the document is non-empty. Read and understand the **complete document**. Do not merely extract top-level headings or read only the first section. Read all requirement sections, architecture details, constraints, proposed specifications, and embedded proposal prompts.
 
@@ -119,71 +119,68 @@ In both branches, never create the root as a side effect: do not run `openspec i
    - Do not create any changes prior to approval.
    - If the user cancels, stop safely.
 
-6. **Batch Proposal Generation (Dependency Order)**
+6. **TypeScript-Orchestrated Batch Proposal Generation (Checkpointed & Resumable)**
 
-   Once explicit approval is received, generate all approved proposals sequentially in their established dependency order.
+   Once explicit approval is received, let OpenSpec's TypeScript orchestration handle preparation, instruction caching, batching, checkpointing, safe file writing, targeted retries, and validation—do NOT repeatedly call `openspec new change`, `openspec status`, or `openspec instructions` per artifact in a loop, and NEVER assume a batch succeeded unless the CLI write/checkpoint call succeeded.
 
-   For each approved specification:
-
-   a. **Pre-flight & conflict check**:
-      - Confirm the kebab-case change name.
-      - Check if a change directory already exists at `openspec/changes/<change-name>/`.
-      - If a change with that name already exists:
-        - If it is already complete and validated, ask the user whether to reuse/skip it or regenerate it.
-        - If partially complete, ask whether to continue it or start fresh.
-        - Do not silently overwrite existing files.
-
-   b. **Scaffold the change directory**:
+   a. **Check for an existing unfinished run (Resume Gate)**:
       Run:
       ```bash
-      openspec new change "<change-name>"
+      openspec propose-all status --json
       ```
-      (Or with `--schema "<schema-name>"` if a non-default schema was explicitly selected).
+      - If a compatible unfinished run exists (`status` is not `completed`), report its progress to the user and ask whether to **Resume** (`openspec propose-all resume --json`) or **Start a fresh run** (or `openspec propose-all reset --yes`).
+      - On resume, process only `remainingBatches` from `openspec propose-all resume --json` (using any `stagedArtifacts` directly without regenerating). If `needsValidationOnly` is true, skip directly to step 6d.
 
-   c. **Query artifact graph and build order**:
+   b. **Analyze dependencies, estimate token budget, and prepare token-aware batches**:
       Run:
       ```bash
-      openspec status --change "<change-name>" --json
+      openspec propose-all analyze --doc "<path-to-planning-doc>" --json
+      openspec propose-all estimate --doc "<path-to-planning-doc>" --json
+      openspec propose-all plan --doc "<path-to-planning-doc>" --strategy token-aware --json
       ```
-      Parse `applyRequires` and `artifacts` with their `requires` dependency edges to establish the transitive required set (closing over `proposal`, `specs`, `design`, `tasks`).
+      (If you know the active model or host context limits, pass `--model "<model>"` / `--context-window <n>` / `--max-output-tokens <n>` to `estimate` and `plan`, or configure `proposeAll.context` in `openspec/config.yaml`.)
+      Follow the validated topological `executionOrder` and `batchPlan.batches` from `plan` (do not rearrange specifications arbitrarily). Then initialize preparation and checkpointing in one CLI call:
+      ```bash
+      openspec propose-all prepare --changes "<c1>,<c2>,..." --checkpoint --json
+      ```
+      (Add `--schema "<schema-name>"` if a non-default schema was requested, `--batch-size <n>` if a fixed batch size was requested, `--root "<root.path>"` when targeting a store-resolved root, and `--allow-existing` only after confirming with the user if any change already exists).
 
-   d. **Create all artifacts in the required set**:
-      Loop through required artifacts in dependency order:
-      - Get instructions:
+      This returns `runId`, cached `instructionPack`, `preparedChanges`, `batches`, and `preparationFailures`.
+
+   c. **Generate, write, and checkpoint each batch**:
+      Process `batches` sequentially in dependency order:
+      - For every change in the current batch, generate the content for each required artifact in `instructionPack.buildOrder` using the cached `instructionPack.artifacts[artifactId]` (`instruction`, `template`, `rules`) and the change's requirements/prompt.
+      - Choose the output path before creating anything. If `resolvedOutputPath` (or `outputPathPattern`) is a glob, follow `instruction` to choose a concrete path inside `changeRoot`, and verify it remains inside `changeRoot` after resolving symlinks, both in its parent directories and in the file itself if it already exists; if it does not, stop and tell the user. Otherwise use the prepared path from `preparedChanges[changeId].artifactPaths[artifactId]`.
+      - If the `instruction` field delegates creation to a specific skill or command, invoke it only if it can write the artifact to that output path; otherwise stop and tell the user. Then verify the artifact file exists at that output path.
+      - Otherwise, pass the batch's generated artifacts as a `GeneratedBatch` JSON payload (`{ batchId, artifacts: [{ changeId, artifactType, outputPath, content }] }`) and write it to that output path via:
         ```bash
-        openspec instructions <artifact-id> --change "<change-name>" --json
+        openspec propose-all write --batch - --run-id "<runId>" --json
         ```
-      - Read completed dependency artifacts from disk for context.
-      - Apply `context` and `rules` from the instructions as constraints (do not copy them into the file).
-      - Choose the output path before creating anything. If `resolvedOutputPath` is a glob, follow `instruction` to choose a concrete path inside `changeRoot`, and verify it remains inside `changeRoot` after resolving symlinks, both in its parent directories and in the file itself if it already exists; if it does not, stop and tell the user. Otherwise the output path is `resolvedOutputPath`
-      - If the `instruction` field delegates creation to a specific skill or command, invoke it only if it can write the artifact to that output path; otherwise stop and tell the user. Then verify the artifact file exists at that output path
-      - Otherwise create the artifact file using `template` as the structure and write it to that output path
-      - Re-run `openspec status --change "<change-name>" --json` after writing each artifact.
-      - Continue until all required artifacts are done.
+        (When runtime/provider token counts are known for the batch, also pass `--input-tokens <n> --output-tokens <n> --usage-source runtime_reported`.)
+      - If any artifact or batch fails, use targeted retry within the configured limit:
+        ```bash
+        openspec propose-all retry --run-id "<runId>" --batch "<batchId>" --json
+        ```
+        and retry only the failed `retryItems` (reusing `stagedPayload` when present). If retries are exhausted, record it as `Failed`, mark downstream dependent changes as `Skipped (blocked by dependency: <failed-spec>)`, and continue processing unaffected batches.
 
-   e. **Validate the change**:
+   d. **Validate, review cross-specification consistency, and generate token report**:
       Run:
       ```bash
-      openspec validate "<change-name>"
+      openspec propose-all validate --changes "<generated-c1>,<generated-c2>,..." --run-id "<runId>" --json
+      openspec propose-all review --changes "<generated-c1>,<generated-c2>,..." --doc "<path-to-planning-doc>" --run-id "<runId>" --json
+      openspec propose-all token-report --run-id "<runId>" --json
       ```
-      If validation passes, mark the specification as `Validated`.
-
-   f. **Failure and recovery handling**:
-      - If an individual specification fails to scaffold or validate:
-        - Record the failure reason and mark status as `Failed`.
-        - Do NOT mark it as completed.
-        - Check downstream dependencies: Any remaining specifications that depend on this failed specification must be marked `Skipped (blocked by dependency: <failed-spec>)`.
-        - Continue processing remaining independent specifications where safe.
+      Only mark the run as completed when `validate` reports 0 failures. If `review` reports critical cross-specification conflicts against the source requirements, present them clearly and use targeted retry (`openspec propose-all retry`) only for resolved corrections without overwriting user-modified files. Record `Validated` vs `Failed` per change from `outcomes`.
 
 7. **Final Consolidated Execution Report**
 
-   After all approved specifications have been processed, present a consolidated execution report:
+   After all approved specifications have been processed, present a consolidated execution report distinguishing generated, validated, failed, and skipped changes:
 
    **OpenSpec Batch Proposal Results**
    - **Total identified**: <count>
    - **Approved**: <count>
    - **Successfully created & validated**: <count>
-   - **Failed**: <count>
+   - **Failed (preparation / generation / write / validation)**: <count>
    - **Skipped**: <count>
 
    | # | Specification | Status | Change Name | Location / Details |
@@ -197,7 +194,7 @@ In both branches, never create the root as a side effect: do not run `openspec i
    - Handoff note: "All approved proposal artifacts have been created. When you are ready to review or implement a change, run `/openspec-apply-change` or ask me to apply this change."
 
 **Artifact Creation Guidelines**
-- Follow the `instruction` field from `openspec instructions` for each artifact type.
+- Follow the `instruction` field from `instructionPack.artifacts` for each artifact type.
 - Each specification MUST become its own independent change directory under `openspec/changes/<change-name>/`. Do NOT merge multiple specifications into one change.
 - Never edit project code during this workflow. Respect the planning boundary.
-- Re-read dependency artifacts from disk before creating dependent artifacts.
+- Supply completed predecessor artifact content when generating dependent artifacts.

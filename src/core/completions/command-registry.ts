@@ -838,4 +838,478 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
       },
     ],
   },
+  {
+    name: 'parse-doc',
+    description:
+      'Extract structured Markdown/text from a requirement document (.pdf, .docx, .xlsx, .csv, .md, .txt)',
+    acceptsPositional: true,
+    positionals: [{ name: 'file' }],
+    flags: [COMMON_FLAGS.json],
+  },
+  {
+    name: 'propose-all',
+    description: 'Batch preparation, writing, validation, and recovery helpers for /opsx:propose-all',
+    flags: [],
+    subcommands: [
+      {
+        name: 'prepare',
+        description: 'Prepare changes, cache schema instructions, and build batches',
+        flags: [
+          {
+            name: 'changes',
+            description: 'Comma-separated list of kebab-case change IDs',
+            takesValue: true,
+          },
+          {
+            name: 'schema',
+            description: 'Workflow schema override',
+            takesValue: true,
+          },
+          {
+            name: 'batch-size',
+            description: 'Number of changes per batch (default: 3)',
+            takesValue: true,
+          },
+          {
+            name: 'allow-existing',
+            description: 'Reuse existing change directories instead of failing',
+          },
+          {
+            name: 'checkpoint',
+            description: 'Create a persistent Phase 2 checkpoint for this run',
+          },
+          {
+            name: 'run-id',
+            description: 'Explicit run ID for checkpointing',
+            takesValue: true,
+          },
+          {
+            name: 'max-retries',
+            description: 'Maximum retry attempts per artifact (default: 2)',
+            takesValue: true,
+          },
+          {
+            name: 'root',
+            description: 'Explicit OpenSpec root path',
+            takesValue: true,
+            completionType: 'path',
+          },
+          COMMON_FLAGS.json,
+        ],
+      },
+      {
+        name: 'write',
+        description: 'Validate and write a generated batch of artifacts to disk',
+        flags: [
+          {
+            name: 'batch',
+            description: 'Path to GeneratedBatch JSON file, or "-" for stdin',
+            takesValue: true,
+            completionType: 'path',
+          },
+          {
+            name: 'schema',
+            description: 'Workflow schema override',
+            takesValue: true,
+          },
+          {
+            name: 'overwrite',
+            description: 'Allow overwriting existing non-empty files',
+          },
+          {
+            name: 'run-id',
+            description: 'Run ID to stage artifacts and update checkpoint',
+            takesValue: true,
+          },
+          {
+            name: 'input-tokens',
+            description: 'Actual input tokens reported for this batch',
+            takesValue: true,
+          },
+          {
+            name: 'output-tokens',
+            description: 'Actual output tokens reported for this batch',
+            takesValue: true,
+          },
+          {
+            name: 'usage-source',
+            description: 'Measurement source: estimated, exact_local, runtime_reported, or provider_reported',
+            takesValue: true,
+          },
+          {
+            name: 'root',
+            description: 'Explicit OpenSpec root path',
+            takesValue: true,
+            completionType: 'path',
+          },
+          COMMON_FLAGS.json,
+        ],
+      },
+      {
+        name: 'validate',
+        description: 'Validate generated changes in batch',
+        flags: [
+          {
+            name: 'changes',
+            description: 'Comma-separated list of change IDs to validate',
+            takesValue: true,
+          },
+          {
+            name: 'strict',
+            description: 'Treat warnings as validation errors',
+          },
+          {
+            name: 'run-id',
+            description: 'Run ID to mark validated artifacts and complete run',
+            takesValue: true,
+          },
+          {
+            name: 'root',
+            description: 'Explicit OpenSpec root path',
+            takesValue: true,
+            completionType: 'path',
+          },
+          COMMON_FLAGS.json,
+        ],
+      },
+      {
+        name: 'status',
+        description: 'Show checkpoint execution status for a propose-all run',
+        flags: [
+          {
+            name: 'run-id',
+            description: 'Run ID (defaults to active run)',
+            takesValue: true,
+          },
+          {
+            name: 'root',
+            description: 'Explicit OpenSpec root path',
+            takesValue: true,
+            completionType: 'path',
+          },
+          COMMON_FLAGS.json,
+        ],
+      },
+      {
+        name: 'resume',
+        description: 'Reconcile filesystem and return remaining batches for an interrupted run',
+        flags: [
+          {
+            name: 'run-id',
+            description: 'Run ID (defaults to active run)',
+            takesValue: true,
+          },
+          {
+            name: 'schema',
+            description: 'Expected schema name for compatibility check',
+            takesValue: true,
+          },
+          {
+            name: 'root',
+            description: 'Explicit OpenSpec root path',
+            takesValue: true,
+            completionType: 'path',
+          },
+          COMMON_FLAGS.json,
+        ],
+      },
+      {
+        name: 'retry',
+        description: 'Prepare targeted retry for failed artifacts, changes, or batches',
+        flags: [
+          {
+            name: 'run-id',
+            description: 'Run ID (defaults to active run)',
+            takesValue: true,
+          },
+          {
+            name: 'batch',
+            description: 'Retry only failed items in this batch',
+            takesValue: true,
+          },
+          {
+            name: 'change',
+            description: 'Retry only failed items in this change',
+            takesValue: true,
+          },
+          {
+            name: 'artifact',
+            description: 'Retry specific artifact (<artifactType> or <changeId>:<artifactType>)',
+            takesValue: true,
+          },
+          {
+            name: 'max-retries',
+            description: 'Override maximum retry limit',
+            takesValue: true,
+          },
+          {
+            name: 'force-retry',
+            description: 'Retry even if maxRetries was reached',
+          },
+          {
+            name: 'root',
+            description: 'Explicit OpenSpec root path',
+            takesValue: true,
+            completionType: 'path',
+          },
+          COMMON_FLAGS.json,
+        ],
+      },
+      {
+        name: 'reset',
+        description: 'Reset checkpoint and staging data without deleting OpenSpec changes',
+        flags: [
+          {
+            name: 'run-id',
+            description: 'Run ID (defaults to active run)',
+            takesValue: true,
+          },
+          {
+            name: 'yes',
+            description: 'Confirm reset of checkpoint metadata',
+          },
+          {
+            name: 'force-unlock',
+            description: 'Remove a stale checkpoint lock during reset',
+          },
+          {
+            name: 'root',
+            description: 'Explicit OpenSpec root path',
+            takesValue: true,
+            completionType: 'path',
+          },
+          COMMON_FLAGS.json,
+        ],
+      },
+      {
+        name: 'analyze',
+        description: 'Analyze specification dependencies, complexity, and requirement coverage',
+        flags: [
+          {
+            name: 'doc',
+            description: 'Path to planning document',
+            takesValue: true,
+            completionType: 'path',
+          },
+          {
+            name: 'root',
+            description: 'Explicit OpenSpec root path',
+            takesValue: true,
+            completionType: 'path',
+          },
+          COMMON_FLAGS.json,
+        ],
+      },
+      {
+        name: 'plan',
+        description: 'Build semantic groups and an adaptive, fixed, or token-aware execution plan',
+        flags: [
+          {
+            name: 'doc',
+            description: 'Path to planning document',
+            takesValue: true,
+            completionType: 'path',
+          },
+          {
+            name: 'strategy',
+            description: 'Batching strategy: fixed, adaptive, or token-aware',
+            takesValue: true,
+          },
+          {
+            name: 'batch-size',
+            description: 'Fixed batch size override',
+            takesValue: true,
+          },
+          {
+            name: 'min-batch-size',
+            description: 'Minimum adaptive batch size',
+            takesValue: true,
+          },
+          {
+            name: 'max-batch-size',
+            description: 'Maximum adaptive batch size',
+            takesValue: true,
+          },
+          {
+            name: 'context-budget',
+            description: 'Optional host context budget hint',
+            takesValue: true,
+          },
+          {
+            name: 'model',
+            description: 'Target model identifier for context budgeting',
+            takesValue: true,
+          },
+          {
+            name: 'tokenizer',
+            description: 'Tokenizer identifier override',
+            takesValue: true,
+          },
+          {
+            name: 'context-window',
+            description: 'Model context window limit in tokens',
+            takesValue: true,
+          },
+          {
+            name: 'max-input-tokens',
+            description: 'Explicit max input tokens limit',
+            takesValue: true,
+          },
+          {
+            name: 'max-output-tokens',
+            description: 'Explicit max output tokens limit',
+            takesValue: true,
+          },
+          {
+            name: 'output-reserve',
+            description: 'Reserved output tokens per batch',
+            takesValue: true,
+          },
+          {
+            name: 'estimation-mode',
+            description: 'Token estimation mode: heuristic, exact_local, or auto',
+            takesValue: true,
+          },
+          {
+            name: 'schema',
+            description: 'Workflow schema override',
+            takesValue: true,
+          },
+          {
+            name: 'run-id',
+            description: 'Persist plan onto an existing checkpoint run',
+            takesValue: true,
+          },
+          {
+            name: 'root',
+            description: 'Explicit OpenSpec root path',
+            takesValue: true,
+            completionType: 'path',
+          },
+          COMMON_FLAGS.json,
+        ],
+      },
+      {
+        name: 'estimate',
+        description: 'Estimate token budget and token-aware batches for a planning document',
+        flags: [
+          {
+            name: 'doc',
+            description: 'Path to planning document',
+            takesValue: true,
+            completionType: 'path',
+          },
+          {
+            name: 'batch-size',
+            description: 'Maximum specifications per batch override',
+            takesValue: true,
+          },
+          {
+            name: 'max-batch-size',
+            description: 'Maximum specifications per batch',
+            takesValue: true,
+          },
+          {
+            name: 'model',
+            description: 'Target model identifier for context budgeting',
+            takesValue: true,
+          },
+          {
+            name: 'tokenizer',
+            description: 'Tokenizer identifier override',
+            takesValue: true,
+          },
+          {
+            name: 'context-window',
+            description: 'Model context window limit in tokens',
+            takesValue: true,
+          },
+          {
+            name: 'max-input-tokens',
+            description: 'Explicit max input tokens limit',
+            takesValue: true,
+          },
+          {
+            name: 'max-output-tokens',
+            description: 'Explicit max output tokens limit',
+            takesValue: true,
+          },
+          {
+            name: 'output-reserve',
+            description: 'Reserved output tokens per batch',
+            takesValue: true,
+          },
+          {
+            name: 'estimation-mode',
+            description: 'Token estimation mode: heuristic, exact_local, or auto',
+            takesValue: true,
+          },
+          {
+            name: 'schema',
+            description: 'Workflow schema override',
+            takesValue: true,
+          },
+          {
+            name: 'run-id',
+            description: 'Persist token budget and estimates onto an existing checkpoint run',
+            takesValue: true,
+          },
+          {
+            name: 'root',
+            description: 'Explicit OpenSpec root path',
+            takesValue: true,
+            completionType: 'path',
+          },
+          COMMON_FLAGS.json,
+        ],
+      },
+      {
+        name: 'token-report',
+        description: 'Display estimated and reported token usage for a propose-all run',
+        flags: [
+          {
+            name: 'run-id',
+            description: 'Checkpoint run ID (defaults to latest)',
+            takesValue: true,
+          },
+          {
+            name: 'root',
+            description: 'Explicit OpenSpec root path',
+            takesValue: true,
+            completionType: 'path',
+          },
+          COMMON_FLAGS.json,
+        ],
+      },
+      {
+        name: 'review',
+        description: 'Run cross-specification consistency review and requirement traceability checks',
+        flags: [
+          {
+            name: 'changes',
+            description: 'Comma-separated list of change IDs to review',
+            takesValue: true,
+          },
+          {
+            name: 'doc',
+            description: 'Path to planning document',
+            takesValue: true,
+            completionType: 'path',
+          },
+          {
+            name: 'run-id',
+            description: 'Persist review findings onto an existing checkpoint run',
+            takesValue: true,
+          },
+          {
+            name: 'root',
+            description: 'Explicit OpenSpec root path',
+            takesValue: true,
+            completionType: 'path',
+          },
+          COMMON_FLAGS.json,
+        ],
+      },
+    ],
+  },
 ];

@@ -27,6 +27,8 @@ export interface GlobalConfig {
   profile?: Profile;
   delivery?: Delivery;
   workflows?: string[];
+  /** Whether the built-in requirement-to-openspec skill is installed (defaults to true). */
+  requirementSkill?: boolean;
   /**
    * Machine-level fallback store id, consulted during root resolution only
    * when no --store flag, local root, or project-level store: pointer resolves.
@@ -47,6 +49,14 @@ const DEFAULT_CONFIG: GlobalConfig = {
   profile: 'core',
   delivery: 'both',
 };
+
+/**
+ * Returns whether the requirement-to-openspec project skill is enabled in global config.
+ * Defaults to true when unset.
+ */
+export function isRequirementSkillEnabled(config: Pick<GlobalConfig, 'requirementSkill'>): boolean {
+  return config.requirementSkill !== false;
+}
 
 /**
  * Gets the global configuration directory path following XDG Base Directory Specification.

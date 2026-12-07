@@ -3,11 +3,16 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import os from 'os';
 import { InitCommand } from '../../src/core/init.js';
+import { UpdateCommand } from '../../src/core/update.js';
+import { getGlobalConfig, saveGlobalConfig } from '../../src/core/global-config.js';
+import { configSetCommand, configProfileCommand } from '../../src/commands/config.js';
 import {
   REQUIREMENT_SKILL_NAME,
   installRequirementSkill,
   collectSkillFiles,
   getRequirementSkillSourceDir,
+  setRequirementSkillSourceDir,
+  resetRequirementSkillSourceDir,
   isRequirementSkillFileModified,
   injectGeneratedBy,
 } from '../../src/core/shared/requirement-skill.js';
@@ -44,7 +49,7 @@ describe('Requirement-to-OpenSpec Skill Integration', () => {
     process.env.HOME = path.join(testDir, 'home');
     process.env.USERPROFILE = path.join(testDir, 'home');
 
-    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => { });
     confirmMock.mockReset();
     confirmMock.mockResolvedValue(true);
     showWelcomeScreenMock.mockClear();
@@ -66,7 +71,7 @@ describe('Requirement-to-OpenSpec Skill Integration', () => {
       expect(sourceDir).toContain(path.join('skills', REQUIREMENT_SKILL_NAME));
     });
 
-    it('collects all files preserving structure', async () => {
+    it('collects only runtime files and excludes dev/validation assets', async () => {
       const sourceDir = getRequirementSkillSourceDir();
       const files = await collectSkillFiles(sourceDir);
 
@@ -74,9 +79,10 @@ describe('Requirement-to-OpenSpec Skill Integration', () => {
       expect(files).toContain('README.md');
       expect(files.some((f) => f.startsWith('templates/'))).toBe(true);
       expect(files.some((f) => f.startsWith('references/'))).toBe(true);
-      expect(files.some((f) => f.startsWith('examples/'))).toBe(true);
       expect(files).toContain('templates/final-planning-template.md');
       expect(files).toContain('references/openspec-guidelines.md');
+      expect(files).not.toContain('TEST_VALIDATION_REPORT.md');
+      expect(files.some((f) => f.startsWith('examples/'))).toBe(false);
     });
 
     it('detects user modifications accurately', () => {
@@ -121,12 +127,38 @@ describe('Requirement-to-OpenSpec Skill Integration', () => {
       expect(skillContent).toContain('name: requirement-to-openspec');
       expect(skillContent).toContain('openspec/planning.md');
 
-      // Verify templates, references, examples
+      // Verify templates, references, and exclusion of dev/validation assets
       expect(await FileSystemUtils.fileExists(path.join(skillDir, 'templates', 'final-planning-template.md'))).toBe(true);
       expect(await FileSystemUtils.fileExists(path.join(skillDir, 'references', 'openspec-guidelines.md'))).toBe(true);
       expect(await FileSystemUtils.fileExists(path.join(skillDir, 'references', 'prompt-generation-guidelines.md'))).toBe(true);
-      expect(await FileSystemUtils.fileExists(path.join(skillDir, 'examples', 'sample-output.md'))).toBe(true);
       expect(await FileSystemUtils.fileExists(path.join(skillDir, 'README.md'))).toBe(true);
+      expect(await FileSystemUtils.fileExists(path.join(skillDir, 'examples', 'sample-output.md'))).toBe(false);
+      expect(await FileSystemUtils.fileExists(path.join(skillDir, 'TEST_VALIDATION_REPORT.md'))).toBe(false);
+    });
+
+    it('rewrites command references per tool (Claude, Cursor, and universal .agents)', async () => {
+      const init = new InitCommand({ tools: 'claude,cursor,agents', force: true });
+      await init.execute(testDir);
+
+      const claudeSkill = await fs.readFile(
+        path.join(testDir, '.claude', 'skills', REQUIREMENT_SKILL_NAME, 'SKILL.md'),
+        'utf8'
+      );
+      expect(claudeSkill).toContain('/opsx:propose');
+
+      const cursorSkill = await fs.readFile(
+        path.join(testDir, '.cursor', 'skills', REQUIREMENT_SKILL_NAME, 'SKILL.md'),
+        'utf8'
+      );
+      expect(cursorSkill).toContain('/opsx-propose');
+      expect(cursorSkill).not.toContain('/opsx:propose');
+
+      const agentsSkill = await fs.readFile(
+        path.join(testDir, '.agents', 'skills', REQUIREMENT_SKILL_NAME, 'SKILL.md'),
+        'utf8'
+      );
+      expect(agentsSkill).toContain('/openspec-propose');
+      expect(agentsSkill).not.toContain('/opsx:propose');
     });
 
     it('installs requirement-to-openspec skill when initializing with universal .agents target', async () => {
@@ -216,6 +248,131 @@ describe('Requirement-to-OpenSpec Skill Integration', () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toBeDefined();
+    });
+  });
+
+  describe('UpdateCommand integration', () => {
+    it('installs missing requirement-to-openspec skill during openspec update', async () => {
+      const init = new InitCommand({ tools: 'claude', force: true });
+      await init.execute(testDir);
+
+      // Simulate an older installation that did not have requirement-to-openspec
+      const reqSkillDir = path.join(testDir, '.claude', 'skills', REQUIREMENT_SKILL_NAME);
+      await fs.rm(reqSkillDir, { recursive: true, force: true });
+      expect(await FileSystemUtils.fileExists(path.join(reqSkillDir, 'SKILL.md'))).toBe(false);
+
+      // Simulate an older OpenSpec version on an existing workflow skill so update triggers
+      const proposeSkillPath = path.join(testDir, '.claude', 'skills', 'openspec-propose', 'SKILL.md');
+      const proposeContent = await fs.readFile(proposeSkillPath, 'utf8');
+      await fs.writeFile(
+        proposeSkillPath,
+        proposeContent.replace(/generatedBy:\s*"[^"]+"/, 'generatedBy: "0.0.1"'),
+        'utf8'
+      );
+
+      const update = new UpdateCommand();
+      await update.execute(testDir);
+
+      expect(await FileSystemUtils.fileExists(path.join(reqSkillDir, 'SKILL.md'))).toBe(true);
+      expect(
+        await FileSystemUtils.fileExists(
+          path.join(reqSkillDir, 'templates', 'final-planning-template.md')
+        )
+      ).toBe(true);
+    });
+
+    it('preserves user modifications during openspec update unless force is true', async () => {
+      const init = new InitCommand({ tools: 'claude', force: true });
+      await init.execute(testDir);
+
+      const reqSkillDir = path.join(testDir, '.claude', 'skills', REQUIREMENT_SKILL_NAME);
+      const templatePath = path.join(reqSkillDir, 'templates', 'final-planning-template.md');
+      const customContent = '# Custom Team Planning Template';
+      await fs.writeFile(templatePath, customContent, 'utf8');
+
+      // Trigger version-based update without --force
+      const proposeSkillPath = path.join(testDir, '.claude', 'skills', 'openspec-propose', 'SKILL.md');
+      const proposeContent = await fs.readFile(proposeSkillPath, 'utf8');
+      await fs.writeFile(
+        proposeSkillPath,
+        proposeContent.replace(/generatedBy:\s*"[^"]+"/, 'generatedBy: "0.0.1"'),
+        'utf8'
+      );
+
+      await new UpdateCommand({ force: false }).execute(testDir);
+      expect(await fs.readFile(templatePath, 'utf8')).toBe(customContent);
+
+      // With --force, user modification is overwritten from source
+      await new UpdateCommand({ force: true }).execute(testDir);
+      const restored = await fs.readFile(templatePath, 'utf8');
+      expect(restored).not.toBe(customContent);
+      expect(restored).toContain('Executive Summary');
+    });
+
+    it('does not write requirement-to-openspec files during dry-run update', async () => {
+      const init = new InitCommand({ tools: 'claude', force: true });
+      await init.execute(testDir);
+
+      const reqSkillDir = path.join(testDir, '.claude', 'skills', REQUIREMENT_SKILL_NAME);
+      await fs.rm(reqSkillDir, { recursive: true, force: true });
+
+      await new UpdateCommand({ force: true, dryRun: true }).execute(testDir);
+      expect(await FileSystemUtils.fileExists(path.join(reqSkillDir, 'SKILL.md'))).toBe(false);
+    });
+  });
+
+  describe('profile toggle & error surfacing', () => {
+    it('skips requirement-to-openspec during init when requirementSkill is false', async () => {
+      saveGlobalConfig({ profile: 'core', delivery: 'both', requirementSkill: false });
+
+      const init = new InitCommand({ tools: 'claude', force: true });
+      await init.execute(testDir);
+
+      const reqSkillPath = path.join(testDir, '.claude', 'skills', REQUIREMENT_SKILL_NAME, 'SKILL.md');
+      const proposeSkillPath = path.join(testDir, '.claude', 'skills', 'openspec-propose', 'SKILL.md');
+      expect(await FileSystemUtils.fileExists(proposeSkillPath)).toBe(true);
+      expect(await FileSystemUtils.fileExists(reqSkillPath)).toBe(false);
+    });
+
+    it('removes requirement-to-openspec during update when requirementSkill is toggled off', async () => {
+      const init = new InitCommand({ tools: 'claude', force: true });
+      await init.execute(testDir);
+
+      const reqSkillDir = path.join(testDir, '.claude', 'skills', REQUIREMENT_SKILL_NAME);
+      expect(await FileSystemUtils.fileExists(path.join(reqSkillDir, 'SKILL.md'))).toBe(true);
+
+      // Disable requirementSkill via config set
+      configSetCommand('requirementSkill', 'false', {});
+      expect(getGlobalConfig().requirementSkill).toBe(false);
+
+      await new UpdateCommand().execute(testDir);
+      expect(await FileSystemUtils.fileExists(reqSkillDir)).toBe(false);
+
+      // Reset to core profile re-enables requirementSkill
+      await configProfileCommand('core');
+      expect(getGlobalConfig().requirementSkill).toBe(true);
+    });
+
+    it('removes requirement-to-openspec when delivery changes to commands-only', async () => {
+      const init = new InitCommand({ tools: 'claude', force: true });
+      await init.execute(testDir);
+
+      const reqSkillDir = path.join(testDir, '.claude', 'skills', REQUIREMENT_SKILL_NAME);
+      expect(await FileSystemUtils.fileExists(reqSkillDir)).toBe(true);
+
+      saveGlobalConfig({ profile: 'core', delivery: 'commands' });
+      await new UpdateCommand().execute(testDir);
+      expect(await FileSystemUtils.fileExists(reqSkillDir)).toBe(false);
+    });
+
+    it('surfaces installRequirementSkill failure during init instead of silently ignoring it', async () => {
+      setRequirementSkillSourceDir(() => path.join(testDir, 'missing-requirement-skill'));
+      try {
+        const init = new InitCommand({ tools: 'claude', force: true });
+        await expect(init.execute(testDir)).rejects.toThrow(/OpenSpec setup failed for: Claude Code/);
+      } finally {
+        resetRequirementSkillSourceDir();
+      }
     });
   });
 });

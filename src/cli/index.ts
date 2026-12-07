@@ -12,6 +12,8 @@ import { registerStoreCommand } from './commands/store.js';
 import { registerDoctorCommand } from './commands/doctor.js';
 import { registerContextCommand } from './commands/context.js';
 import { registerWorksetCommand } from './commands/workset.js';
+import { registerParseDocCommand } from './commands/parse-doc.js';
+import { registerProposeAllCommand } from './commands/propose-all.js';
 import { DEFAULT_SCHEMA } from '../commands/workflow/default-schema.js';
 import type {
   StatusOptions,
@@ -635,6 +637,8 @@ registerStoreCommand(program);
 registerDoctorCommand(program);
 registerContextCommand(program);
 registerWorksetCommand(program);
+registerParseDocCommand(program);
+registerProposeAllCommand(program);
 
 // Top-level validate command
 program

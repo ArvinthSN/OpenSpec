@@ -38,18 +38,17 @@ Generating proposals one-by-one with `/opsx:propose <name>` for 5, 10, or 20 spe
 
 By default, `/opsx:propose-all` searches for:
 ```text
-OpenSpec_Requirement_Analysis_and_Planning.md
+openspec/planning.md
 ```
-in the project root or current working directory.
 
 ### Fallback Locations
 
 If the default file is not found, it checks:
-- `openspec/planning.md`
+- `OpenSpec_Requirement_Analysis_and_Planning.md`
 - `planning.md`
 
 If neither exists, the command asks you to provide the path:
-> "Could not find `OpenSpec_Requirement_Analysis_and_Planning.md`. Please provide the path to your requirement-analysis or planning document:"
+> "Could not find `openspec/planning.md`. Please provide the path to your requirement-analysis or planning document:"
 
 ### Custom Document Path
 

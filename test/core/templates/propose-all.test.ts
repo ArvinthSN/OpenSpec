@@ -82,12 +82,12 @@ describe('/opsx-propose-all command and skill templates', () => {
   describe('document analysis requirements', () => {
     it('specifies the default document filename and fallback search', () => {
       for (const [label, body] of proposeAllBodies) {
-        expect(body, `${label} missing default filename`).toContain(
+        expect(body, `${label} missing default filename`).toContain('openspec/planning.md');
+        expect(body, `${label} missing fallback planning file`).toContain(
           'OpenSpec_Requirement_Analysis_and_Planning.md'
         );
-        expect(body, `${label} missing fallback planning file`).toContain('openspec/planning.md');
         expect(body, `${label} missing prompt when document not found`).toContain(
-          'Could not find `OpenSpec_Requirement_Analysis_and_Planning.md`'
+          'Could not find `openspec/planning.md`'
         );
       }
     });
@@ -163,10 +163,10 @@ describe('/opsx-propose-all command and skill templates', () => {
   });
 
   describe('batch generation and orchestration', () => {
-    it('creates each specification as an independent change directory', () => {
+    it('uses TypeScript preparation and creates independent change directories', () => {
       for (const [label, body] of proposeAllBodies) {
-        expect(body, `${label} must create separate change per spec`).toContain(
-          'openspec new change "<change-name>"'
+        expect(body, `${label} must prepare changes via TS CLI`).toContain(
+          'openspec propose-all prepare'
         );
         expect(body, `${label} must mandate independent change directories`).toContain(
           'Each specification MUST become its own independent change directory'
@@ -177,29 +177,30 @@ describe('/opsx-propose-all command and skill templates', () => {
       }
     });
 
-    it('checks for change-name conflicts without silent overwrite', () => {
+    it('writes batches via the TypeScript file writer without silent overwrite', () => {
       for (const [label, body] of proposeAllBodies) {
-        expect(body, `${label} must check conflicts`).toContain('Pre-flight & conflict check');
-        expect(body, `${label} must not silently overwrite`).toContain(
-          'Do not silently overwrite existing files'
+        expect(body, `${label} must write via TS batch writer`).toContain(
+          'openspec propose-all write'
         );
+        expect(body, `${label} must guard existing changes`).toContain('--allow-existing');
       }
     });
 
-    it('validates each generated change', () => {
+    it('validates generated changes via the batch validator', () => {
       for (const [label, body] of proposeAllBodies) {
-        expect(body, `${label} must validate change`).toContain('openspec validate "<change-name>"');
+        expect(body, `${label} must validate changes`).toContain(
+          'openspec propose-all validate'
+        );
       }
     });
 
     it('handles failures gracefully and isolates dependent proposals', () => {
       for (const [label, body] of proposeAllBodies) {
-        expect(body, `${label} missing failure handling`).toContain('Failure and recovery handling');
         expect(body, `${label} must mark downstream dependencies skipped`).toContain(
           'Skipped (blocked by dependency'
         );
-        expect(body, `${label} must continue independent specs`).toContain(
-          'Continue processing remaining independent specifications where safe'
+        expect(body, `${label} must continue unaffected batches`).toContain(
+          'continue processing unaffected batches'
         );
       }
     });

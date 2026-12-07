@@ -55,6 +55,7 @@ describe('propose-all end-to-end integration', () => {
     );
     const agentsSkillContent = await fs.readFile(agentsSkillPath, 'utf-8');
     expect(agentsSkillContent).toContain('name: openspec-propose-all');
+    expect(agentsSkillContent).toContain('openspec/planning.md');
     expect(agentsSkillContent).toContain('OpenSpec_Requirement_Analysis_and_Planning.md');
     expect(agentsSkillContent).toContain('MANDATORY User Review and Approval Gate');
     expect(agentsSkillContent).toContain('Option 1 — Approve All');

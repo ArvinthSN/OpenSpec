@@ -21,6 +21,9 @@ export const GlobalConfigSchema = z
     workflows: z
       .array(z.string())
       .optional(),
+    requirementSkill: z
+      .boolean()
+      .optional(),
     defaultStore: z
       .string()
       .optional()
@@ -55,6 +58,7 @@ export const DEFAULT_CONFIG: GlobalConfigType = {
 const KNOWN_TOP_LEVEL_KEYS = new Set([
   ...Object.keys(DEFAULT_CONFIG),
   'workflows',
+  'requirementSkill',
   'defaultStore',
   'telemetry',
 ]);

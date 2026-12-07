@@ -27,7 +27,16 @@ Follow these steps **in order**. Each step must complete before the next begins.
 
 ### 1. Document Analysis
 
-Read the uploaded document end-to-end. Extract and categorise every requirement:
+Read the uploaded document end-to-end.
+
+- For **`.pdf`, `.docx`, `.xlsx`, or `.csv`** files, extract structured Markdown/text using the built-in OpenSpec CLI parser:
+  ```bash
+  openspec parse-doc "<path-to-document>"
+  ```
+  (Add `--json` if you also need metadata such as page count, sheet names, or parser warnings.)
+- For **`.md` or `.txt`** files, read the file directly (or use `openspec parse-doc "<path-to-document>"`).
+
+Extract and categorise every requirement:
 
 - Functional requirements, non-functional requirements, business rules
 - User roles and permissions
@@ -52,9 +61,11 @@ Scan the extracted requirements for:
 - Unclear integration contracts
 - Missing security and compliance requirements
 
-### 3. Interactive Clarification
+### 3. Interactive Clarification (Only When Critical Gaps Exist)
 
-Present questions to the user in **manageable groups**. Each question must include:
+Scan the gaps from Step 2:
+- **If critical ambiguities, conflicts, or missing business rules exist**, present questions to the user in **manageable groups** using the table below, and maintain a **clarification log** until resolved.
+- **If no critical ambiguities exist** (the document is clear and self-consistent), skip interactive Q&A, record any minor assumptions transparently, and move directly to Step 4.
 
 | Field | Description |
 |---|---|
@@ -64,17 +75,15 @@ Present questions to the user in **manageable groups**. Each question must inclu
 | **Why it matters** | Impact on the specification if left unresolved |
 | **Suggested options** | Reasonable defaults or choices to speed resolution |
 
-Maintain a **clarification log** of all questions asked and answers received. Repeat until all **critical ambiguities** are resolved.
-
 ### 4. Consolidated Requirement Understanding
 
-Present a full summary of the project understanding back to the user. Clearly distinguish:
+Present a concise summary of the project understanding back to the user, clearly distinguishing:
 
 - **Original** requirements (verbatim from the document)
-- **Clarified** requirements (resolved through Q&A)
+- **Clarified** requirements (resolved through Q&A, if any)
 - **Assumed** requirements (inferred; flagged for user review)
 
-> **Do not proceed until the user explicitly confirms this understanding.**
+> **Confirmation gate**: If significant clarifications or non-trivial assumptions were made, wait for explicit user confirmation before generating the planning document. If the source document had no critical ambiguities and no material assumptions were needed, proceed directly to Step 5.
 
 ### 5. Specification Identification & Sizing
 
@@ -137,11 +146,21 @@ See [prompt-generation-guidelines.md](./references/prompt-generation-guidelines.
 The AI agent MUST write the output directly into local storage as:
 `openspec/planning.md` (or `planning.md` in the workspace root if `openspec/` is not yet created).
 
-Use file creation tools (`write_file`) to persist this file on disk. The document must contain all **25 sections** — from Executive Summary through Final Recommendations — with primary focus on the **justified specification count and breakdown** and the **individual prompts for the `propose` command**.
+Choose the appropriate output mode based on project size (or explicit user preference):
 
-The generated `planning.md` serves as the authoritative blueprint and input for subsequent OpenSpec workflows: each proposed specification prompt can be executed with `openspec propose <spec-name>` (or `/opsx:propose <spec-name>`), transitioning directly into OpenSpec proposal and implementation (`apply`).
+- **Compact Mode** *(default for small/focused projects: ≤ 3 specs or straightforward scope)*:
+  Write a concise, token-efficient planning document containing **7 core sections**:
+  1. **Executive Summary & Scope** (problem, goals, out-of-scope)
+  2. **Extracted Requirements** (`FR-`, `NFR-`, `BR-`, `INT-` list/table)
+  3. **Clarifications & Assumptions**
+  4. **Specification Breakdown & Sizing Justification** (why this spec count)
+  5. **Dependency & Implementation Order** (sequence & parallelizable specs)
+  6. **Individual Proposal Prompts** (ready-to-run prompts for `propose` / `propose-all`)
+  7. **Next Steps**
+- **Full Mode** *(for large, multi-module PRDs/SRS or when explicitly requested)*:
+  Use all **25 sections** defined in [final-planning-template.md](./templates/final-planning-template.md).
 
-See [final-planning-template.md](./templates/final-planning-template.md) for the full section list and structure.
+Use file creation tools (`write_file`) to persist this file on disk. The generated `openspec/planning.md` serves as the authoritative blueprint and input for subsequent OpenSpec workflows (`/opsx:propose-all` or `/opsx:propose <spec-name>`), transitioning directly into OpenSpec proposal and implementation (`apply`).
 
 ## Requirement Traceability
 
@@ -169,7 +188,7 @@ These rules are **non-negotiable** throughout the entire workflow:
 10. **Actionable prompts for `propose`** — generated prompts must be immediately executable with `openspec propose` or `/opsx:propose`.
 11. **Follow OpenSpec conventions** — use GIVEN/WHEN/THEN scenarios, RFC 2119 keywords (MUST, SHOULD, MAY), delta specs, and `proposal.md` structure. See [openspec-guidelines.md](./references/openspec-guidelines.md).
 12. **Domain-independent** — do not assume any technology stack unless the user specifies one.
-13. **No final document before user confirmation** — always get explicit sign-off at Step 4 before generating specs and the planning document.
+13. **No final document before resolving critical gaps** — when critical ambiguities or material assumptions exist, always get explicit sign-off at Step 4 before generating specs and the planning document.
 
 ## References
 

@@ -17,7 +17,7 @@ It executes a rigorous 8-step workflow:
 5. **Specification Identification:** Bounded capability decomposition avoiding both fragmentation and monoliths.
 6. **Dependency & Resource Planning:** Topological dependency sequencing and parallel development streams.
 7. **Proposal Prompt Generation:** Bespoke, ready-to-run prompts for AI coding agents to create OpenSpec proposals.
-8. **Final Planning Document Generation:** Structured OpenSpec planning document saved to `openspec/planning.md` (or `planning.md`) featuring 25 standardized sections.
+8. **Final Planning Document Generation:** Structured OpenSpec planning document saved to `openspec/planning.md` (or `planning.md`), using **Compact Mode** (7 core sections) for small projects or **Full Mode** (25 sections) for large systems.
 
 ---
 

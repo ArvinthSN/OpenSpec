@@ -61,8 +61,9 @@ import {
   type ToolSkillStatus,
   formatIdeRestart,
   installRequirementSkill,
+  REQUIREMENT_SKILL_NAME,
 } from './shared/index.js';
-import { getGlobalConfig, type Delivery, type Profile } from './global-config.js';
+import { getGlobalConfig, isRequirementSkillEnabled, type Delivery, type Profile } from './global-config.js';
 import { getProfileWorkflows, CORE_WORKFLOWS, ALL_WORKFLOWS } from './profiles.js';
 import { getAvailableTools } from './available-tools.js';
 import { formatOptionalWorkflowsNote } from './onboarding-commands.js';
@@ -991,32 +992,41 @@ export class InitCommand {
 
         // Generate skill files if the selected delivery and tool capability allow skills
         if (shouldGenerateSkills && tool.writesSkills) {
+          const toolTransformer = getTransformerForTool(
+            tool.value,
+            delivery,
+            resolveCommandSurfaceCapability(tool.value),
+            resolveCommandInvocation(tool.value)
+          );
+
           // Create skill directories and SKILL.md files
           for (const { template, dirName } of skillTemplates) {
             const skillDir = path.join(tool.skillsPath, dirName);
             const skillFile = path.join(skillDir, 'SKILL.md');
 
             // Generate SKILL.md content with YAML frontmatter including generatedBy
-            const transformer = getTransformerForTool(
-              tool.value,
-              delivery,
-              resolveCommandSurfaceCapability(tool.value),
-              resolveCommandInvocation(tool.value)
-            );
-            const skillContent = generateSkillContent(template, OPENSPEC_VERSION, transformer);
+            const skillContent = generateSkillContent(template, OPENSPEC_VERSION, toolTransformer);
 
             // Write the skill file
             FileSystemUtils.assertPathWithin(tool.skillsRoot, skillFile);
             await FileSystemUtils.writeFile(skillFile, skillContent);
           }
 
-          // Install requirement-to-openspec project skill
-          await installRequirementSkill({
-            skillsPath: tool.skillsPath,
-            skillsRoot: tool.skillsRoot,
-            force: this.force,
-            version: OPENSPEC_VERSION,
-          });
+          // Install requirement-to-openspec project skill when enabled
+          if (isRequirementSkillEnabled(getGlobalConfig())) {
+            const reqSkillResult = await installRequirementSkill({
+              skillsPath: tool.skillsPath,
+              skillsRoot: tool.skillsRoot,
+              force: this.force,
+              version: OPENSPEC_VERSION,
+              transformContent: toolTransformer,
+            });
+            if (!reqSkillResult.success) {
+              throw new Error(
+                reqSkillResult.error ?? 'Failed to install requirement-to-openspec skill'
+              );
+            }
+          }
 
           writeSharedSkillTarget(projectPath, tool.value);
         }
@@ -1516,6 +1526,17 @@ export class InitCommand {
       FileSystemUtils.assertPathWithin(skillsRoot, skillDir);
       try {
         await fs.promises.rm(skillDir, { recursive: true, force: true });
+        removed++;
+      } catch {
+        // Ignore errors
+      }
+    }
+
+    const reqSkillDir = path.join(skillsDir, REQUIREMENT_SKILL_NAME);
+    if (fs.existsSync(reqSkillDir)) {
+      FileSystemUtils.assertPathWithin(skillsRoot, reqSkillDir);
+      try {
+        await fs.promises.rm(reqSkillDir, { recursive: true, force: true });
         removed++;
       } catch {
         // Ignore errors
